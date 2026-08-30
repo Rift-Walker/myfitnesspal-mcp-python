@@ -335,6 +335,17 @@ class AddFoodToDiaryInput(BaseModel):
     )
 
 
+class DeleteFoodEntryInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    entry_id: str = Field(
+        ...,
+        description="Diary entry ID to delete, as returned by mfp_add_food_to_diary or listed as "
+        "entry_id by mfp_get_diary.",
+        min_length=1,
+    )
+
+
 class SetWaterInput(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -400,6 +411,7 @@ async def mfp_get_diary(params: GetDiaryInput) -> str:
             meals.setdefault(meal_name, {"entries": [], "totals": {}})
             meals[meal_name]["entries"].append(
                 {
+                    "entry_id": entry.get("id"),
                     "name": food.get("description"),
                     "brand": food.get("brand_name") or None,
                     "servings": entry.get("servings"),
@@ -921,6 +933,33 @@ async def mfp_get_report(params: GetReportInput) -> str:
 
     except Exception as e:
         return f"Error getting report: {str(e)}"
+
+
+@mcp.tool(
+    name="mfp_delete_food_entry",
+    annotations={
+        "title": "Delete Food Diary Entry",
+        "readOnlyHint": False,
+        "destructiveHint": True,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
+)
+async def mfp_delete_food_entry(params: DeleteFoodEntryInput) -> str:
+    """
+    Delete a single food entry from the MyFitnessPal diary by its entry ID.
+
+    Entry IDs come from mfp_add_food_to_diary (as entry_id in its response) or from
+    mfp_get_diary, which lists entry_id against every row. Backed by
+    MfpClient.delete_diary_entry, which was already implemented in mfp_api but not
+    previously surfaced as a tool.
+    """
+    try:
+        client = get_mfp_client()
+        client.delete_diary_entry(params.entry_id)
+        return json.dumps({"success": True, "deleted_entry_id": params.entry_id}, indent=2)
+    except Exception as e:
+        return f"Error deleting diary entry: {str(e)}"
 
 
 # ============================================================================
